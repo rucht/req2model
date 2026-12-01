@@ -6,8 +6,6 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-from req2model.type_library import TYPE_LIBRARY
-
 
 class LLMClient(Protocol):
     def complete(self, prompt: str) -> str: ...
@@ -15,7 +13,7 @@ class LLMClient(Protocol):
 
 # What the mock "knows": requirement phrase -> (attribute name, type).
 # Longer phrases are matched first, so "nominal voltage" wins over "voltage".
-_VOCABULARY: dict[str, tuple[str, str]] = {
+VOCABULARY: dict[str, tuple[str, str]] = {
     "bandwidth": ("bandwidth", "FrequencyValue"),
     "capacity": ("capacity", "ElectricChargeValue"),
     "center frequency": ("centerFrequency", "FrequencyValue"),
@@ -105,10 +103,10 @@ class MockLLM:
 def _known_attributes(requirement: str) -> list[tuple[str, str]]:
     text = requirement.lower()
     found: list[tuple[int, str, str]] = []
-    for phrase in sorted(_VOCABULARY, key=len, reverse=True):
+    for phrase in sorted(VOCABULARY, key=len, reverse=True):
         match = re.search(rf"\b{re.escape(phrase)}\b", text)
         if match:
-            found.append((match.start(), *_VOCABULARY[phrase]))
+            found.append((match.start(), *VOCABULARY[phrase]))
             text = text[: match.start()] + " " * len(phrase) + text[match.end() :]
     return [(name, type_) for _, name, type_ in sorted(found)]
 
@@ -117,6 +115,3 @@ def _component_name(requirement: str) -> str:
     match = re.match(r"\s*the\s+(.+?)\s+shall\b", requirement, re.IGNORECASE)
     words = match.group(1).split() if match else ["component"]
     return "".join(w.capitalize() for w in words)
-
-
-assert all(type_ in TYPE_LIBRARY for _, type_ in _VOCABULARY.values())
