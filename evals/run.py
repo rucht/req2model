@@ -102,18 +102,26 @@ def check(results: list[CaseResult], limits: Thresholds) -> list[str]:
 
 def summary(results: list[CaseResult], failures: list[str]) -> str:
     lines = [
-        "| case | pass rate | recall | precision | type acc. | name | note |",
-        "|---|---|---|---|---|---|---|",
+        "| case | pass rate | parsed | recall | precision | type acc. | name match | note |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
         note = "known limitation, not gated" if r.case.known_limitation else ""
         lines.append(
-            f"| {r.case.id} | {r.pass_rate:.2f} | {r.metric('recall'):.2f} "
+            f"| {r.case.id} | {r.pass_rate:.2f} | {r.metric('parsed'):.2f} "
+            f"| {r.metric('recall'):.2f} "
             f"| {r.metric('precision'):.2f} | {r.metric('type_accuracy'):.2f} "
             f"| {r.metric('name_match'):.2f} | {note} |"
         )
     totals = ", ".join(f"{k} {v:.2f}" for k, v in overall(results).items())
-    lines += ["", f"**Overall:** {totals}", ""]
+    lines += [
+        "",
+        f"**Overall:** {totals}",
+        "",
+        "Pass rate = share of runs that were fully correct. Other columns are averages over all"
+        " runs; a run that could not be parsed counts as 0 in every column.",
+        "",
+    ]
     if failures:
         lines += ["**Result: FAILED**", *[f"- {f}" for f in failures]]
     else:
