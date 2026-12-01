@@ -1,0 +1,45 @@
+[project]
+name = "req2model"
+version = "0.1.0"
+description = "Turns a short engineering requirement into a structured component model, plus the tests around it."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2",
+    "pyyaml>=6",
+]
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "types-PyYAML",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ---------- Static checks ----------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F: pyflakes + pycodestyle errors, I: import order, B: likely bugs,
+# UP: modern Python syntax, SIM: simpler code
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+strict = true
+packages = ["req2model"]
+mypy_path = "src"
+
+# ---------- Tests ----------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
