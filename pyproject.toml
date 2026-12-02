@@ -5,6 +5,7 @@ description = "Turns a short engineering requirement into a structured component
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "lark>=1.2",
     "pydantic>=2",
     "pyyaml>=6",
 ]

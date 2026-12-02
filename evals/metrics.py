@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from req2model.schema import Component
+from req2model.sysml import check_sysml, to_sysml
 from req2model.type_library import TYPE_LIBRARY
 
 
@@ -37,6 +38,8 @@ class RunScore:
     precision: float
     type_accuracy: float
     library_conformance: float
+    sysml_syntax_ok: bool = True  # generated SysML parses
+    sysml_valid: bool = True  # parses, known types only, no requested attribute missing
 
     @property
     def passed(self) -> bool:
@@ -48,7 +51,7 @@ class RunScore:
         )
 
 
-FAILED_PARSE = RunScore(False, False, 0.0, 0.0, 0.0, 0.0)
+FAILED_PARSE = RunScore(False, False, 0.0, 0.0, 0.0, 0.0, sysml_syntax_ok=False, sysml_valid=False)
 
 
 def score_run(case: Case, output: Component | None) -> RunScore:
@@ -67,6 +70,7 @@ def score_run(case: Case, output: Component | None) -> RunScore:
     returned = len(output.attributes)
     correct_types = sum(expected.type == got.type for expected, got in matched)
     in_library = sum(a.type in TYPE_LIBRARY for a in output.attributes)
+    sysml = check_sysml(to_sysml(output), [(e.name, *e.aliases) for e in case.attributes])
     return RunScore(
         parsed=True,
         name_match=output.name == case.component,
@@ -74,4 +78,6 @@ def score_run(case: Case, output: Component | None) -> RunScore:
         precision=len(matched) / returned if returned else 0.0,
         type_accuracy=correct_types / len(matched) if matched else 0.0,
         library_conformance=in_library / returned if returned else 1.0,
+        sysml_syntax_ok=sysml.syntax_error is None,
+        sysml_valid=sysml.ok,
     )

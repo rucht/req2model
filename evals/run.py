@@ -21,6 +21,7 @@ from evals.metrics import Case, ExpectedAttribute, RunScore, score_run
 from req2model.app import generate_component
 from req2model.extract import ExtractionError
 from req2model.llm import LLMClient, MockLLM
+from req2model.sysml import to_sysml
 
 DATASET = Path(__file__).with_name("dataset.yaml")
 
@@ -109,6 +110,10 @@ def check(results: list[CaseResult], limits: Thresholds) -> list[str]:
         for r in results
         if not r.case.known_limitation and r.pass_rate < limits.case_pass_rate
     ]
+    # SysML is rendered by code, not by the model, so a syntax error is a bug: zero tolerance.
+    broken = sum(s.parsed and not s.sysml_syntax_ok for r in results for s in r.scores)
+    if broken:
+        failures.append(f"generated SysML has syntax errors in {broken} run(s)")
     return failures
 
 
@@ -145,8 +150,9 @@ def summary(
     warnings: list[str] | None = None,
 ) -> str:
     lines = [
-        "| case | pass rate | parsed | recall | precision | type acc. | name match | note |",
-        "|---|---|---|---|---|---|---|---|",
+        "| case | pass rate | parsed | recall | precision | type acc. | name match "
+        "| SysML valid | note |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
         note = "known limitation, not gated" if r.case.known_limitation else ""
@@ -154,7 +160,7 @@ def summary(
             f"| {r.case.id} | {r.pass_rate:.2f} | {r.metric('parsed'):.2f} "
             f"| {r.metric('recall'):.2f} "
             f"| {r.metric('precision'):.2f} | {r.metric('type_accuracy'):.2f} "
-            f"| {r.metric('name_match'):.2f} | {note} |"
+            f"| {r.metric('name_match'):.2f} | {r.metric('sysml_valid'):.2f} | {note} |"
         )
     lines += [
         "",
@@ -180,6 +186,17 @@ def summary(
     else:
         lines.append("**Result: passed**")
     return "\n".join(lines)
+
+
+def write_sample_models(cases: list[Case], folder: Path) -> None:
+    """Save the SysML model of the first run (seed 0) per case, for people to read."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for case in cases:
+        try:
+            component = generate_component(case.requirement, MockLLM(seed=0))
+        except ExtractionError:
+            continue
+        (folder / f"{case.id}.sysml").write_text(to_sysml(component))
 
 
 def main() -> int:
@@ -217,6 +234,7 @@ def main() -> int:
             "runs": {r.case.id: [asdict(s) for s in r.scores] for r in results},
         }
         args.output.write_text(json.dumps(data, indent=2))
+        write_sample_models(load_dataset(), args.output.parent / "sysml")
     if args.write_baseline:
         args.write_baseline.write_text(json.dumps(baseline_of(results), indent=2) + "\n")
     return 1 if failures else 0

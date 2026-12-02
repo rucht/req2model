@@ -1,0 +1,27 @@
+// Subset of SysML v2 textual notation that this project generates and checks:
+// one package with imports and part definitions that own typed attributes.
+// Everything else in SysML v2 (ports, connections, multiplicities, values,
+// specialization, requirements, ...) is rejected as a syntax error.
+
+start: package
+
+package: "package" NAME "{" member* "}"
+
+?member: import_stmt
+       | part_def
+
+import_stmt: VISIBILITY? "import" IMPORT_PATH ";"
+
+part_def: "part" "def" NAME "{" attribute* "}"
+
+attribute: "attribute" NAME ":" TYPE_REF ";"
+
+VISIBILITY: "private" | "public"
+IMPORT_PATH: /[A-Za-z_]\w*(::[A-Za-z_]\w*)*::\*/
+TYPE_REF: /[A-Za-z_]\w*(::[A-Za-z_]\w*)*/
+NAME: /[A-Za-z_]\w*/
+
+COMMENT: "//" /[^\n]*/
+%import common.WS
+%ignore WS
+%ignore COMMENT

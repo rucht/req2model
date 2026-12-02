@@ -47,6 +47,7 @@ jobs:
           uv run pytest
           --junitxml=reports/junit.xml
           --cov=req2model --cov-report=xml:reports/coverage.xml
+          --cov-report=html:reports/coverage-html
 
       - name: Coverage summary (report only)
         if: ${{ !cancelled() }}
@@ -79,5 +80,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: ai-eval-results
-          path: reports/eval.json
+          name: ai-eval-results-and-models
+          path: |
+            reports/eval.json
+            reports/sysml/
