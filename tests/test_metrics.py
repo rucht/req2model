@@ -65,6 +65,17 @@ def test_wrong_component_name_fails_the_run() -> None:
     assert not score_run(CASE, output).passed
 
 
+def test_component_name_ignores_case() -> None:
+    ecu = Case("ecu", "r", "RadarEcu", (ExpectedAttribute("mass", "MassValue"),))
+    output = Component(name="RadarECU", attributes=[Attribute(name="mass", type="MassValue")])
+    assert score_run(ecu, output).name_match
+
+
+def test_component_name_with_extra_words_does_not_match() -> None:
+    output = drone(("payloadMass", "MassValue"), ("maxSpeed", "SpeedValue"), name="DroneComponent")
+    assert not score_run(CASE, output).name_match
+
+
 def test_unparsed_output_scores_zero() -> None:
     assert score_run(CASE, None) == FAILED_PARSE
 

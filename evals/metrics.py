@@ -73,7 +73,8 @@ def score_run(case: Case, output: Component | None) -> RunScore:
     sysml = check_sysml(to_sysml(output), [(e.name, *e.aliases) for e in case.attributes])
     return RunScore(
         parsed=True,
-        name_match=output.name == case.component,
+        # Case-insensitive: RadarECU and RadarEcu name the same component.
+        name_match=output.name.lower() == case.component.lower(),
         recall=len(matched) / len(case.attributes),
         precision=len(matched) / returned if returned else 0.0,
         type_accuracy=correct_types / len(matched) if matched else 0.0,
