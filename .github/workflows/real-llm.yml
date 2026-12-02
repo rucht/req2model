@@ -1,0 +1,44 @@
+name: Real LLM evaluation (report only)
+
+# Same dataset and metrics as the gating evaluation, but against a real model.
+# It only reports: a real model is slow, non-deterministic and its results move
+# with model versions, so it shows the trend instead of blocking merges.
+
+on:
+  schedule:
+    - cron: "17 2 * * *" # nightly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ollama-eval:
+    name: Evaluate qwen2.5:3b via Ollama
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      ollama:
+        image: ollama/ollama:0.40.19
+        ports:
+          - 11434:11434
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Pull model
+        run: |
+          curl -sf http://localhost:11434/api/pull -d '{"model": "qwen2.5:3b", "stream": false}'
+      - name: Evaluate (report only)
+        run: >-
+          uv run python -m evals.run
+          --llm ollama --model qwen2.5:3b --runs 3 --report-only
+          --output reports/eval-ollama.json
+          --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-llm-results
+          path: reports/

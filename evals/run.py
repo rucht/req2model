@@ -1,10 +1,11 @@
 """Runs every case N times and checks the results against thresholds and a baseline.
 
-    python -m evals.run [--runs 30] [--baseline evals/baseline.json] [--output FILE]
-                        [--summary FILE] [--write-baseline FILE]
+    python -m evals.run [--llm mock|ollama] [--model NAME] [--runs 30]
+                        [--baseline evals/baseline.json] [--output FILE]
+                        [--summary FILE] [--write-baseline FILE] [--report-only]
 
 Exit code 1 if a threshold is missed or quality dropped against the baseline,
-so CI can block on it.
+so CI can block on it. With --report-only the result is shown but the exit code is 0.
 """
 
 import argparse
@@ -20,7 +21,7 @@ import yaml
 from evals.metrics import Case, ExpectedAttribute, RunScore, score_run
 from req2model.app import generate_component
 from req2model.extract import ExtractionError
-from req2model.llm import LLMClient, MockLLM
+from req2model.llm import LLMClient, make_llm
 from req2model.sysml import to_sysml
 
 DATASET = Path(__file__).with_name("dataset.yaml")
@@ -76,7 +77,8 @@ def load_dataset(path: Path = DATASET) -> list[Case]:
 
 def evaluate(cases: list[Case], llms: list[LLMClient]) -> list[CaseResult]:
     results = []
-    for case in cases:
+    for number, case in enumerate(cases, start=1):
+        print(f"[{number}/{len(cases)}] {case.id}", file=sys.stderr, flush=True)
         scores = []
         for llm in llms:
             try:
@@ -188,12 +190,12 @@ def summary(
     return "\n".join(lines)
 
 
-def write_sample_models(cases: list[Case], folder: Path) -> None:
-    """Save the SysML model of the first run (seed 0) per case, for people to read."""
+def write_sample_models(cases: list[Case], folder: Path, llm: LLMClient) -> None:
+    """Save one SysML model per case, for people to read."""
     folder.mkdir(parents=True, exist_ok=True)
     for case in cases:
         try:
-            component = generate_component(case.requirement, MockLLM(seed=0))
+            component = generate_component(case.requirement, llm)
         except ExtractionError:
             continue
         (folder / f"{case.id}.sysml").write_text(to_sysml(component))
@@ -201,14 +203,17 @@ def write_sample_models(cases: list[Case], folder: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="evals.run")
+    parser.add_argument("--llm", choices=["mock", "ollama"], default="mock")
+    parser.add_argument("--model", help="Ollama model name, e.g. qwen2.5:3b")
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--baseline", type=Path, help="compare against this baseline file")
     parser.add_argument("--write-baseline", type=Path, help="save these results as new baseline")
     parser.add_argument("--output", type=Path, help="write detailed results as JSON")
     parser.add_argument("--summary", type=Path, help="append the markdown summary to this file")
+    parser.add_argument("--report-only", action="store_true", help="never fail, only report")
     args = parser.parse_args()
 
-    llms: list[LLMClient] = [MockLLM(seed=s) for s in range(args.runs)]
+    llms = [make_llm(args.llm, seed, args.model) for seed in range(args.runs)]
     results = evaluate(load_dataset(), llms)
     failures = check(results, Thresholds())
 
@@ -220,6 +225,9 @@ def main() -> int:
         failures += regressions
 
     text = summary(results, failures, baseline, warnings)
+    if args.report_only:
+        setup = f"{args.llm} {args.model or ''}, {args.runs} runs per case"
+        text = f"_{setup}, report only._\n\n{text}"
     print(text)
 
     if args.summary:
@@ -234,10 +242,10 @@ def main() -> int:
             "runs": {r.case.id: [asdict(s) for s in r.scores] for r in results},
         }
         args.output.write_text(json.dumps(data, indent=2))
-        write_sample_models(load_dataset(), args.output.parent / "sysml")
+        write_sample_models(load_dataset(), args.output.parent / "sysml", llms[0])
     if args.write_baseline:
         args.write_baseline.write_text(json.dumps(baseline_of(results), indent=2) + "\n")
-    return 1 if failures else 0
+    return 1 if failures and not args.report_only else 0
 
 
 if __name__ == "__main__":

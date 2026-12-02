@@ -1,8 +1,11 @@
 """LLM clients. The application only depends on the LLMClient protocol."""
 
 import json
+import os
 import random
 import re
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -115,3 +118,54 @@ def _component_name(requirement: str) -> str:
     match = re.match(r"\s*the\s+(.+?)\s+shall\b", requirement, re.IGNORECASE)
     words = match.group(1).split() if match else ["component"]
     return "".join(w.capitalize() for w in words)
+
+
+class OllamaClient:
+    """A real model served locally by Ollama (https://ollama.com).
+
+    The seed is passed to the model, so runs with the same seed are repeatable on
+    the same machine and model version, but not across machines or versions.
+    """
+
+    def __init__(
+        self,
+        model: str = "qwen2.5:3b",
+        seed: int = 0,
+        temperature: float = 0.7,
+        host: str | None = None,
+        timeout: float = 120.0,
+    ) -> None:
+        self.model = model
+        self.seed = seed
+        self.temperature = temperature
+        self.host = host or os.environ.get("OLLAMA_URL", "http://localhost:11434")
+        self.timeout = timeout
+
+    def complete(self, prompt: str) -> str:
+        body = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {"seed": self.seed, "temperature": self.temperature},
+        }
+        request = urllib.request.Request(
+            f"{self.host}/api/generate",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return str(json.load(response)["response"])
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"cannot reach Ollama at {self.host} ({exc.reason}); is 'ollama serve' running?"
+            ) from exc
+
+
+def make_llm(kind: str, seed: int = 0, model: str | None = None) -> LLMClient:
+    """The switch between the mock and the real model."""
+    if kind == "mock":
+        return MockLLM(seed=seed)
+    if kind == "ollama":
+        return OllamaClient(model=model, seed=seed) if model else OllamaClient(seed=seed)
+    raise ValueError(f"unknown LLM kind: {kind}")
