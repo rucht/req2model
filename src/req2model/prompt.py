@@ -11,7 +11,7 @@ Return only a JSON object with this structure:
 Rules:
 - The component name uses PascalCase, attribute names use camelCase.
 - Include only attributes that the requirement mentions.
-- Use only these types: {types}
+- Prefer these types where possible: {types}
 
 Requirement: {requirement}"""
 
