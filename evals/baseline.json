@@ -1,0 +1,22 @@
+{
+  "overall": {
+    "parse_rate": 0.981,
+    "recall": 0.951,
+    "precision": 0.953,
+    "type_accuracy": 0.943
+  },
+  "cases": {
+    "battery-basic": 0.833,
+    "radar-sensor": 0.833,
+    "radar-transmitter": 0.9,
+    "drone": 0.633,
+    "cooling-pump": 0.7,
+    "battery-with-values": 0.8,
+    "pressure-sensor": 0.9,
+    "radar-ecu": 0.7,
+    "motor-paraphrase": 0.8,
+    "harness-distractor": 0.933,
+    "power-supply-injection": 0.767,
+    "antenna-word-order": 0
+  }
+}

@@ -31,5 +31,9 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Install dependencies
         run: uv sync --locked
-      - name: Evaluate against thresholds
-        run: uv run python -m evals.run --output reports/eval.json --summary "$GITHUB_STEP_SUMMARY"
+      - name: Evaluate against thresholds and baseline
+        run: >-
+          uv run python -m evals.run
+          --baseline evals/baseline.json
+          --output reports/eval.json
+          --summary "$GITHUB_STEP_SUMMARY"

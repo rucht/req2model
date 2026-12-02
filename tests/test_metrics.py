@@ -1,7 +1,11 @@
+import json
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from evals.metrics import FAILED_PARSE, Case, ExpectedAttribute, RunScore, score_run
-from evals.run import CaseResult, Thresholds, check, load_dataset
+from evals.run import CaseResult, Thresholds, Tolerances, check, compare, load_dataset
 from req2model.schema import Attribute, Component
 from req2model.type_library import TYPE_LIBRARY
 
@@ -96,3 +100,31 @@ def test_dataset_has_at_least_ten_cases() -> None:
 @pytest.mark.parametrize("case", load_dataset(), ids=lambda c: c.id)
 def test_dataset_expected_types_exist_in_library(case: Case) -> None:
     assert all(a.type in TYPE_LIBRARY for a in case.attributes)
+
+
+def _baseline(type_accuracy: float, case_pass_rate: float) -> dict[str, Any]:
+    overall = {"parse_rate": 1.0, "recall": 1.0, "precision": 1.0, "type_accuracy": type_accuracy}
+    return {"overall": overall, "cases": {"drone": case_pass_rate}}
+
+
+def test_small_drop_within_tolerance_passes() -> None:
+    results = [CaseResult(CASE, [_perfect()] * 10)]
+    assert compare(results, _baseline(1.04, 1.0), Tolerances()) == ([], [])
+
+
+def test_overall_drop_beyond_tolerance_fails() -> None:
+    results = [CaseResult(CASE, [_perfect()] * 10)]
+    failures, _ = compare(results, _baseline(1.10, 1.0), Tolerances())
+    assert failures == ["type_accuracy dropped from 1.100 to 1.000"]
+
+
+def test_case_drop_only_warns() -> None:
+    results = [CaseResult(CASE, [_perfect()] * 5 + [_perfect(name=False)] * 5)]
+    failures, warnings = compare(results, _baseline(1.0, 0.9), Tolerances())
+    assert failures == []
+    assert warnings == ["case drone: pass rate dropped from 0.90 to 0.50"]
+
+
+def test_committed_baseline_matches_dataset() -> None:
+    baseline = json.loads((Path("evals") / "baseline.json").read_text())
+    assert set(baseline["cases"]) == {case.id for case in load_dataset()}

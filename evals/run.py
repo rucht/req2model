@@ -1,8 +1,10 @@
-"""Runs every case N times and checks the results against thresholds.
+"""Runs every case N times and checks the results against thresholds and a baseline.
 
-    python -m evals.run [--runs 30] [--output reports/eval.json] [--summary FILE]
+    python -m evals.run [--runs 30] [--baseline evals/baseline.json] [--output FILE]
+                        [--summary FILE] [--write-baseline FILE]
 
-Exit code 1 if a threshold is missed, so CI can block on it.
+Exit code 1 if a threshold is missed or quality dropped against the baseline,
+so CI can block on it.
 """
 
 import argparse
@@ -11,6 +13,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
+from typing import Any
 
 import yaml
 
@@ -29,6 +32,15 @@ class Thresholds:
     precision: float = 0.90
     type_accuracy: float = 0.90
     case_pass_rate: float = 0.50
+
+
+@dataclass(frozen=True)
+class Tolerances:
+    # Two honest runs (different seed blocks) differed by at most 0.047, see evals.calibrate
+    overall_drop: float = 0.05
+    # Per case, noise alone can move the pass rate by up to ~0.33 with 30 runs,
+    # so per-case drops only produce a warning.
+    case_drop_warning: float = 0.25
 
 
 @dataclass(frozen=True)
@@ -100,7 +112,38 @@ def check(results: list[CaseResult], limits: Thresholds) -> list[str]:
     return failures
 
 
-def summary(results: list[CaseResult], failures: list[str]) -> str:
+def baseline_of(results: list[CaseResult]) -> dict[str, Any]:
+    return {
+        "overall": {k: round(v, 3) for k, v in overall(results).items()},
+        "cases": {r.case.id: round(r.pass_rate, 3) for r in results},
+    }
+
+
+def compare(
+    results: list[CaseResult], baseline: dict[str, Any], tol: Tolerances
+) -> tuple[list[str], list[str]]:
+    """Return (failures, warnings) for drops against the baseline."""
+    current = baseline_of(results)
+    failures = [
+        f"{name} dropped from {before:.3f} to {current['overall'][name]:.3f}"
+        for name, before in baseline["overall"].items()
+        if before - current["overall"][name] > tol.overall_drop
+    ]
+    warnings = [
+        f"case {case_id}: pass rate dropped from {before:.2f} to {current['cases'][case_id]:.2f}"
+        for case_id, before in baseline["cases"].items()
+        if case_id in current["cases"]
+        and before - current["cases"][case_id] > tol.case_drop_warning
+    ]
+    return failures, warnings
+
+
+def summary(
+    results: list[CaseResult],
+    failures: list[str],
+    baseline: dict[str, Any] | None = None,
+    warnings: list[str] | None = None,
+) -> str:
     lines = [
         "| case | pass rate | parsed | recall | precision | type acc. | name match | note |",
         "|---|---|---|---|---|---|---|---|",
@@ -113,15 +156,25 @@ def summary(results: list[CaseResult], failures: list[str]) -> str:
             f"| {r.metric('precision'):.2f} | {r.metric('type_accuracy'):.2f} "
             f"| {r.metric('name_match'):.2f} | {note} |"
         )
-    totals = ", ".join(f"{k} {v:.2f}" for k, v in overall(results).items())
     lines += [
-        "",
-        f"**Overall:** {totals}",
         "",
         "Pass rate = share of runs that were fully correct. Other columns are averages over all"
         " runs; a run that could not be parsed counts as 0 in every column.",
         "",
     ]
+    if baseline is None:
+        totals = ", ".join(f"{k} {v:.2f}" for k, v in overall(results).items())
+        lines += [f"**Overall:** {totals}", ""]
+    else:
+        lines += ["| overall | baseline | now | change |", "|---|---|---|---|"]
+        for name, now in overall(results).items():
+            before = baseline["overall"][name]
+            lines.append(
+                f"| {name} | {before:.3f} | {now:.3f} | {round(now - before, 3) + 0:+.3f} |"
+            )
+        lines.append("")
+    if warnings:
+        lines += ["**Warnings (not blocking):**", *[f"- {w}" for w in warnings], ""]
     if failures:
         lines += ["**Result: FAILED**", *[f"- {f}" for f in failures]]
     else:
@@ -132,14 +185,24 @@ def summary(results: list[CaseResult], failures: list[str]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="evals.run")
     parser.add_argument("--runs", type=int, default=30)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument("--baseline", type=Path, help="compare against this baseline file")
+    parser.add_argument("--write-baseline", type=Path, help="save these results as new baseline")
+    parser.add_argument("--output", type=Path, help="write detailed results as JSON")
     parser.add_argument("--summary", type=Path, help="append the markdown summary to this file")
     args = parser.parse_args()
 
     llms: list[LLMClient] = [MockLLM(seed=s) for s in range(args.runs)]
     results = evaluate(load_dataset(), llms)
     failures = check(results, Thresholds())
-    text = summary(results, failures)
+
+    baseline: dict[str, Any] | None = None
+    warnings: list[str] = []
+    if args.baseline:
+        baseline = json.loads(args.baseline.read_text())
+        regressions, warnings = compare(results, baseline, Tolerances())
+        failures += regressions
+
+    text = summary(results, failures, baseline, warnings)
     print(text)
 
     if args.summary:
@@ -148,14 +211,14 @@ def main() -> int:
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         data = {
-            "overall": overall(results),
-            "cases": {
-                r.case.id: {"pass_rate": r.pass_rate, "scores": [asdict(s) for s in r.scores]}
-                for r in results
-            },
+            **baseline_of(results),
             "failures": failures,
+            "warnings": warnings,
+            "runs": {r.case.id: [asdict(s) for s in r.scores] for r in results},
         }
         args.output.write_text(json.dumps(data, indent=2))
+    if args.write_baseline:
+        args.write_baseline.write_text(json.dumps(baseline_of(results), indent=2) + "\n")
     return 1 if failures else 0
 
 
