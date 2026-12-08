@@ -84,3 +84,18 @@ jobs:
           path: |
             reports/eval.json
             reports/sysml/
+
+  container:
+    name: Container image builds and passes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the test image
+        run: docker build --target test -t req2model-test .
+      - name: Unit tests and evaluation inside the container
+        run: docker run --rm req2model-test
+      - name: Build the runtime image and call the application
+        run: |
+          docker build --target runtime -t req2model .
+          docker run --rm req2model "The pump shall have a flow rate." --format sysml

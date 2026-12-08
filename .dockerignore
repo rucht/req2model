@@ -1,0 +1,10 @@
+.git
+.github
+.venv
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage*
+reports
+**/__pycache__
+.DS_Store

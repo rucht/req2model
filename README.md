@@ -43,6 +43,15 @@ uv run python -m req2model "The pump shall have a flow rate." --llm ollama
 uv run python -m evals.run --llm ollama --runs 5 --report-only
 ```
 
+In a container (the same image CI builds):
+
+```bash
+docker build --target test -t req2model-test . && docker run --rm req2model-test
+docker build --target runtime -t req2model .
+docker run --rm req2model "The pump shall have a flow rate." --format sysml
+docker run --rm -e OLLAMA_URL=http://host.docker.internal:11434 req2model "The pump shall have a flow rate." --llm ollama
+```
+
 ## Layout
 
 ```
@@ -51,6 +60,8 @@ evals/           dataset (12 cases), metrics, evaluation runner, calibration, ba
 tests/           unit tests
 .github/workflows/ci.yml        on every push and PR: static checks, unit tests, gating evaluation
 .github/workflows/real-llm.yml  nightly and manual: real model, report only
+Dockerfile       runtime image (application only) and test image (plus dev tools)
+.gitlab-ci.yml   the same pipeline for GitLab CI; not run, since the repository is on GitHub
 ```
 
 ## CI: what blocks and what reports
@@ -60,6 +71,7 @@ tests/           unit tests
 | ruff, mypy, unit tests | yes | deterministic and fast; a failure is always a real problem |
 | AI evaluation with the seeded mock | yes | reproducible, so it cannot be flaky; fails on thresholds or a drop against the baseline |
 | SysML syntax of generated models | yes | produced by code, so any error is a bug |
+| container image builds and passes | yes, once added to the ruleset | the image must not drift from the code it ships |
 | per-case drops in the evaluation | no, warning | too noisy with 30 runs (measured) |
 | coverage | no | a percentage says little about test quality |
 | real-model evaluation | no | slow, varies between runs and model versions |
