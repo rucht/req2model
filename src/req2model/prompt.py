@@ -3,7 +3,7 @@
 from req2model.type_library import TYPE_LIBRARY
 
 _TEMPLATE = """\
-You extract a component definition from an engineering requirement.
+Your task is to extract a component definition from an engineering requirement.
 
 Return only a JSON object with this structure:
 {{"name": "<ComponentName>", "attributes": [{{"name": "<attributeName>", "type": "<Type>"}}]}}
